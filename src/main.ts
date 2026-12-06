@@ -1,60 +1,54 @@
-import './style.css'
-import heroImg from './assets/hero.png'
-import typescriptLogo from './assets/typescript.svg'
-import viteLogo from './assets/vite.svg'
-import { setupCounter } from './counter.ts'
+import './style.css';
+import * as THREE from 'three/webgpu';
+import { createRenderer } from './core/renderer';
+import { Quality, PRESETS, LEVEL_NAMES } from './core/quality';
 
-document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
-<section id="center">
-  <div class="hero">
-    <img src="${heroImg}" class="base" width="170" height="179">
-    <img src="${typescriptLogo}" class="framework" alt="TypeScript logo"/>
-    <img src="${viteLogo}" class="vite" alt="Vite logo" />
-  </div>
-  <div>
-    <h1>Get started</h1>
-    <p>Edit <code>src/main.ts</code> and save to test <code>HMR</code></p>
-  </div>
-  <button id="counter" type="button" class="counter"></button>
-</section>
+const app = document.getElementById('app')!;
+const debug = new URLSearchParams(location.search).has('debug');
 
-<div class="ticks"></div>
+async function boot() {
+  let r;
+  try { r = await createRenderer(app); }
+  catch (e) {
+    document.getElementById('loading-text')!.textContent = '이 브라우저에서는 3D를 표시할 수 없어요. 최신 Chrome·Edge·Safari로 열어 주세요.';
+    console.warn(e);
+    return;
+  }
+  const { renderer, backend } = r;
+  const quality = new Quality();
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#e9e2d8');
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+  camera.position.set(0, 3, 10);
+  camera.lookAt(0, 1, 0);
+  scene.add(new THREE.HemisphereLight('#fff6ea', '#8a7a68', 1.5));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 24), new THREE.MeshStandardMaterial({ color: '#c9a77f' }));
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
 
-<section id="next-steps">
-  <div id="docs">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#documentation-icon"></use></svg>
-    <h2>Documentation</h2>
-    <p>Your questions, answered</p>
-    <ul>
-      <li>
-        <a href="https://vite.dev/" target="_blank">
-          <img class="logo" src="${viteLogo}" alt="" />
-          Explore Vite
-        </a>
-      </li>
-      <li>
-        <a href="https://www.typescriptlang.org" target="_blank">
-          <img class="button-icon" src="${typescriptLogo}" alt="">
-          Learn more
-        </a>
-      </li>
-    </ul>
-  </div>
-  <div id="social">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#social-icon"></use></svg>
-    <h2>Connect with us</h2>
-    <p>Join the Vite community</p>
-    <ul>
-      <li><a href="https://github.com/vitejs/vite" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#github-icon"></use></svg>GitHub</a></li>
-      <li><a href="https://chat.vite.dev/" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#discord-icon"></use></svg>Discord</a></li>
-      <li><a href="https://x.com/vite_js" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#x-icon"></use></svg>X.com</a></li>
-      <li><a href="https://bsky.app/profile/vite.dev" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#bluesky-icon"></use></svg>Bluesky</a></li>
-    </ul>
-  </div>
-</section>
+  const badge = document.createElement('div');
+  badge.id = 'badge';
+  app.append(badge);
 
-<div class="ticks"></div>
-<section id="spacer"></section>
-`
+  const resize = () => {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, PRESETS[quality.level].dpr));
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  };
+  addEventListener('resize', resize);
+  resize();
 
-setupCounter(document.querySelector<HTMLButtonElement>('#counter')!)
+  const timer = new THREE.Timer();
+  timer.connect(document);
+  renderer.setAnimationLoop((t) => {
+    timer.update(t);
+    const dt = Math.min(timer.getDelta(), 0.1);
+    if (quality.tick(dt)) resize();
+    badge.textContent = `${backend} · 품질 ${LEVEL_NAMES[quality.level]}${debug ? ` · ${quality.fps.toFixed(0)} FPS` : ''}`;
+    renderer.render(scene, camera);
+  });
+  document.getElementById('loading')!.classList.add('done');
+  Object.assign(window, { __app: { backend, quality } });
+}
+boot();

@@ -30,3 +30,8 @@ dist-ssr
 .dev.vars.*
 .wrangler
 .omc
+
+# 생성 파일
+generated
+# spec-kit 도구(이번 프로젝트에서 사용 안 함)
+.claude/skills/speckit-*

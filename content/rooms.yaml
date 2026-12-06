@@ -1,0 +1,25 @@
+# 방 이름·색·소개. 방 폴더 이름(id)은 바꾸지 마세요(사옥 배치와 연결됨).
+lobby:
+  name: 로비
+  color: "#B08A64"
+  intro: 전체 지도와 검색 키오스크, 방명록이 있는 곳
+branding:
+  name: 브랜딩방
+  color: "#C8664A"
+  intro: 브랜드의 이름·말투·약속을 정하는 곳
+design:
+  name: 디자인방
+  color: "#D9A441"
+  intro: 보기 좋고 쓰기 쉬운 화면과 인쇄물의 기준
+marketing:
+  name: 마케팅방
+  color: "#4A7BC8"
+  intro: 누구에게, 어떻게 알릴지 계획하는 곳
+content-video:
+  name: 콘텐츠/영상방
+  color: "#8A5A9E"
+  intro: 글·사진·영상을 기획하고 만드는 방법
+seo-aeo-geo:
+  name: SEO·AEO·GEO방
+  color: "#3E8E7E"
+  intro: 검색·답변·생성형 AI에 잘 보이는 글쓰기
