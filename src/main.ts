@@ -6,6 +6,11 @@ import { Quality, PRESETS, LEVEL_NAMES, isMobile } from './core/quality';
 import { createWorld } from './core/physics';
 import { buildBuilding } from './world/building';
 import { Doors } from './world/doors';
+import { buildExhibits } from './world/exhibits';
+import type { Interactable } from './world/building';
+import { openDoc } from './ui/docPanel';
+import { overlayState } from './ui/overlay';
+import { Progress } from './progress';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -56,6 +61,10 @@ async function boot() {
   const building = buildBuilding(world);
   scene.add(building.group);
   const doors = new Doors(world);
+  const exhibits = buildExhibits(world, building.interactables);
+  scene.add(exhibits.group);
+  const progress = new Progress();
+  for (const id of progress.reads) exhibits.markRead(id);
   scene.add(doors.group);
 
   const player = new Player(world, START.x, START.z);
@@ -89,6 +98,28 @@ async function boot() {
   resize();
   addEventListener('resize', resize);
 
+  // 다가가서 읽기/열기
+  let near: Interactable | null = null;
+  const promptText = (it: Interactable) => (it.kind === 'doc' ? `읽기 · ${it.label}` : it.label);
+  const onRead = (id: string) => {
+    exhibits.markRead(id);
+    const gained = progress.markRead(id);
+    for (const r of gained) hud.say(`도장 획득! ${wiki.rooms.find((x) => x.id === r)?.name}`, 3500);
+  };
+  const openDocById = (id: string) => openDoc(id, { isRead: (d) => progress.reads.has(d), onRead, onGuide: (d) => guideTo(d) });
+  let guideTo = (_id: string) => {};
+  const interact = () => {
+    if (!near || overlayState.open) return;
+    if (near.kind === 'doc' && near.id) openDocById(near.id);
+  };
+  hud.prompt.addEventListener('click', interact);
+  input.onKey = (code) => { if (code === 'KeyE' || code === 'Enter') interact(); };
+  overlayState.onChange = (open) => {
+    input.enabled = !open;
+    input.reset();
+    hud.setPrompt(!open && near ? promptText(near) : null, touch);
+  };
+
   // 감지 구역 확인
   let area: AreaId = 'lobby';
   const touching = new Set<number>();
@@ -97,6 +128,14 @@ async function boot() {
     world.intersectionPairsWith(player.collider, (c) => { touching.add(c.handle); });
     let now: AreaId | null = null;
     for (const h of touching) { const a = building.areaSensors.get(h); if (a) { now = a; if (a !== 'lobby') break; } }
+    let best: Interactable | null = null, bd = Infinity;
+    for (const h of touching) {
+      const it = building.interactables.get(h);
+      if (!it) continue;
+      const d = (it.pos.x - player.position.x) ** 2 + (it.pos.z - player.position.z) ** 2;
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (best !== near) { near = best; hud.setPrompt(near && !overlayState.open ? promptText(near) : null, touch); }
     if (now && now !== area) {
       area = now;
       hud.setArea(area);
@@ -138,7 +177,7 @@ async function boot() {
   hud.setArea('lobby');
   Object.assign(window, {
     __app: {
-      backend, quality, player, follow, world, input, building, doors,
+      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; },
       get area() { return area; },
       teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
       isMobile,
