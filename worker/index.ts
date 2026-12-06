@@ -3,6 +3,7 @@ import { handleApi } from './api';
 export interface Env {
   ASSETS: Fetcher;
   HYPERDRIVE?: Hyperdrive;
+  IP_SALT?: string;
 }
 
 export default {

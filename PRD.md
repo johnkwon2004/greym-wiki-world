@@ -148,7 +148,7 @@ order: 1                           # (선택) 배치 순서
 
 | 표 | 칸 | 설명 |
 |---|---|---|
-| `visitors` | `id` uuid PK, `token_hash` text 고유, `nickname` text(2~12자), `created_at`, `last_seen_at` | 방문자. 토큰 원본은 저장하지 않음 |
+| `visitors` | `id` uuid PK, `token_hash` text 고유, `nickname` text(2~12자), `ip_hash`, `created_at`, `last_seen_at` | 방문자. 토큰 원본은 저장하지 않음, IP는 소금 친 해시만(생성 횟수 제한용) |
 | `room_visits` | `visitor_id`, `room`, `visit_count`, `first_at`, `last_at` — PK(visitor_id, room) | 방문 기록(방마다 1줄, 횟수 누적) |
 | `doc_reads` | `visitor_id`, `doc_id`, `read_at` — PK(visitor_id, doc_id) | 읽은 문서 |
 | `stamps` | `visitor_id`, `room`, `earned_at` — PK(visitor_id, room) | 받은 도장. 5개면 패스 완성 |

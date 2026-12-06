@@ -7,9 +7,10 @@
     "content": "node scripts/build-content.mjs",
     "dev": "npm run content && vite",
     "build": "npm run content && tsc && tsc -p tsconfig.worker.json && vite build",
-    "start": "npm run build && wrangler dev",
+    "start": "npm run build && node scripts/dev.mjs",
     "db:migrate": "node scripts/migrate.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "dev:worker": "node scripts/dev.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",

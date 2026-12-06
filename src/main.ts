@@ -16,6 +16,8 @@ import { openSearch } from './ui/search';
 import { MiniMap, openMap } from './ui/map';
 import type { MapState } from './ui/map';
 import { docById } from './wiki';
+import { api, session } from './api';
+import { openWelcome } from './ui/welcome';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -146,6 +148,12 @@ async function boot() {
     hud.setPrompt(!open && near ? promptText(near) : null, touch);
   };
 
+  // 방문 기록(같은 방은 서버에서 10분에 1번만 셈)
+  const recordVisit = (room: AreaId) => {
+    progress.visits.set(room, (progress.visits.get(room) ?? 0) + 1);
+    if (session.token) api.visit(room).catch(() => {});
+  };
+
   // 감지 구역 확인
   let area: AreaId = 'lobby';
   const touching = new Set<number>();
@@ -165,7 +173,7 @@ async function boot() {
     if (now && now !== area) {
       area = now;
       hud.setArea(area);
-      if (area !== 'lobby') hud.showRoomIntro(area);
+      if (area !== 'lobby') { hud.showRoomIntro(area); recordVisit(area); }
     }
   };
 
@@ -207,9 +215,16 @@ async function boot() {
 
   document.getElementById('loading')!.classList.add('done');
   hud.setArea('lobby');
+  const nickChip = hud.addButton(session.nickname ?? '손님', '👤', () => { if (!session.token) openWelcome(onNick); });
+  const onNick = (nick: string | null) => {
+    nickChip.querySelector('.label')!.textContent = nick ?? '손님';
+    if (nick) hud.say(`${nick}님, 반가워요! 로비 키오스크에서 검색해 보세요`, 3500);
+  };
+  if (!session.token) openWelcome(onNick);
+  else api.me().then((m) => onNick(m.nickname)).catch(() => { if (!session.token) onNick(null); });
   Object.assign(window, {
     __app: {
-      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; }, guide, guideTo,
+      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; }, guide, guideTo, api, session,
       get area() { return area; },
       teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
       isMobile,
