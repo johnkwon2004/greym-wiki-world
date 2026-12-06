@@ -18,6 +18,7 @@ import type { MapState } from './ui/map';
 import { docById } from './wiki';
 import { api, session } from './api';
 import { openWelcome } from './ui/welcome';
+import { openPass } from './ui/pass';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -108,11 +109,34 @@ async function boot() {
   // 다가가서 읽기/열기
   let near: Interactable | null = null;
   const promptText = (it: Interactable) => (it.kind === 'doc' ? `읽기 · ${it.label}` : it.label);
+  const stampName = (r: string) => wiki.rooms.find((x) => x.id === r)?.name ?? r;
+  const celebrate = (gained: string[]) => {
+    if (!gained.length) return;
+    if (progress.complete) { hud.say('다섯 방 도장을 모두 모았어요! 그레이엠 패스 완성 🎉', 4500); setTimeout(() => openPass(progress, session.nickname), 900); }
+    else hud.say(`도장 획득! ${gained.map(stampName).join(', ')} (${progress.stamps.size}/5)`, 3500);
+  };
+  // 읽음 보내기: 한 번에 하나씩 순서대로(겹쳐 보내지 않음), 실패하면 남겨 두었다가 다음에
+  let syncing = false;
+  const syncPending = async () => {
+    if (!session.token || syncing) return;
+    syncing = true;
+    try {
+      while (progress.pendingReads.size) {
+        const d = progress.pendingReads.values().next().value as string;
+        const r = await api.read(d).catch(() => null);
+        if (!r) break;
+        progress.pendingReads.delete(d);
+        progress.applyServer(r);
+      }
+    } finally { syncing = false; }
+  };
+  addEventListener('online', () => syncPending());
   const onRead = (id: string) => {
     exhibits.markRead(id);
-    const gained = progress.markRead(id);
-    for (const r of gained) hud.say(`도장 획득! ${wiki.rooms.find((x) => x.id === r)?.name}`, 3500);
+    celebrate(progress.markRead(id)); // 화면에는 바로 표시
+    syncPending(); // 서버가 도장을 다시 판정해 저장(서버 결과가 기준)
   };
+
   const openDocById = (id: string) => openDoc(id, { isRead: (d) => progress.reads.has(d), onRead, onGuide: (d) => guideTo(d) });
   const guide = new GuideLine();
   scene.add(guide.group);
@@ -131,10 +155,18 @@ async function boot() {
   const minimap = new MiniMap(app, () => openMap(mapState()));
   hud.addButton('지도', '🗺', () => openMap(mapState()));
   hud.addButton('검색', '🔍', () => openSearch(guideTo));
+  const passBtn = hud.addButton('패스', '🎫', () => openPass(progress, session.nickname));
+  progress.onChange = () => {
+    passBtn.querySelector('.count')!.textContent = `${progress.stamps.size}/5`;
+    building.stampBoard.redraw(progress.stamps);
+    for (const id of progress.reads) exhibits.markRead(id);
+  };
+  progress.onChange();
   const interact = () => {
     if (!near || overlayState.open) return;
     if (near.kind === 'doc' && near.id) openDocById(near.id);
     else if (near.kind === 'kiosk') openSearch(guideTo);
+    else if (near.kind === 'stamps') openPass(progress, session.nickname);
   };
   hud.prompt.addEventListener('click', interact);
   input.onKey = (code) => {
@@ -218,13 +250,20 @@ async function boot() {
   const nickChip = hud.addButton(session.nickname ?? '손님', '👤', () => { if (!session.token) openWelcome(onNick); });
   const onNick = (nick: string | null) => {
     nickChip.querySelector('.label')!.textContent = nick ?? '손님';
-    if (nick) hud.say(`${nick}님, 반가워요! 로비 키오스크에서 검색해 보세요`, 3500);
+    if (nick) { hud.say(`${nick}님, 반가워요! 로비 키오스크에서 검색해 보세요`, 3500); syncPending(); }
   };
   if (!session.token) openWelcome(onNick);
-  else api.me().then((m) => onNick(m.nickname)).catch(() => { if (!session.token) onNick(null); });
+  else api.me().then(async (m) => {
+    onNick(m.nickname);
+    // 오프라인일 때 읽은 문서를 서버에 보내고 서버 진행도로 맞춤
+    const pending = [...progress.pendingReads].filter((d) => !m.reads.includes(d));
+    progress.applyServer(m);
+    for (const d of pending) progress.pendingReads.add(d);
+    await syncPending();
+  }).catch(() => { if (!session.token) onNick(null); });
   Object.assign(window, {
     __app: {
-      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; }, guide, guideTo, api, session,
+      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; }, guide, guideTo, api, session, onRead,
       get area() { return area; },
       teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
       isMobile,

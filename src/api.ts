@@ -35,10 +35,12 @@ async function call<T>(method: string, path: string, body?: unknown, retries = 2
   }
 }
 
-export interface Me { nickname: string; since: string; visits: Record<string, number> }
+export interface ProgressDto { reads: string[]; stamps: string[]; completedAt: string | null }
+export interface Me extends ProgressDto { nickname: string; since: string; visits: Record<string, number> }
 
 export const api = {
   createVisitor: (nickname: string) => call<Me & { token: string }>('POST', '/api/visitors', { nickname }),
   me: () => call<Me>('GET', '/api/me'),
   visit: (room: string) => call<{ counted: boolean }>('POST', '/api/visits', { room }),
+  read: (docId: string) => call<ProgressDto & { newStamp: string | null }>('POST', '/api/reads', { docId }),
 };

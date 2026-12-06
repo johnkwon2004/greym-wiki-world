@@ -4,6 +4,10 @@ import { withDb } from './db';
 import { BadRequest, TooMany, Unauthorized, cleanText, readJson, sha256, newToken } from './validate';
 import { ROOM_IDS } from '../shared/layout';
 import type { RoomId } from '../shared/layout';
+import rules from '../generated/rules.json';
+
+const CORE = rules.rooms as Record<RoomId, string[]>;
+const DOC_ROOM = rules.docs as Record<string, RoomId>;
 
 export function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -32,9 +36,23 @@ function roomParam(v: unknown): RoomId {
   return v as RoomId;
 }
 
+async function progressOf(db: Client, id: string) {
+  const [reads, stamps] = await Promise.all([
+    db.query('SELECT doc_id FROM doc_reads WHERE visitor_id = $1', [id]),
+    db.query('SELECT room, earned_at FROM stamps WHERE visitor_id = $1 ORDER BY earned_at', [id]),
+  ]);
+  const st = stamps.rows as { room: RoomId; earned_at: string }[];
+  const complete = ROOM_IDS.every((r) => st.some((x) => x.room === r));
+  return {
+    reads: reads.rows.map((r) => r.doc_id as string).filter((d) => d in DOC_ROOM),
+    stamps: st.map((x) => x.room),
+    completedAt: complete ? st[st.length - 1].earned_at : null,
+  };
+}
+
 async function me(db: Client, v: { id: string; nickname: string; created_at: string }) {
   const visits = await db.query('SELECT room, visit_count FROM room_visits WHERE visitor_id = $1', [v.id]);
-  return { nickname: v.nickname, since: v.created_at, visits: Object.fromEntries(visits.rows.map((r) => [r.room, r.visit_count])) };
+  return { nickname: v.nickname, since: v.created_at, visits: Object.fromEntries(visits.rows.map((r) => [r.room, r.visit_count])), ...(await progressOf(db, v.id)) };
 }
 
 export async function handleApi(req: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
@@ -74,9 +92,30 @@ export async function handleApi(req: Request, env: Env, url: URL, ctx: Execution
           return json({ room, counted: (r.rowCount ?? 0) > 0 });
         });
       }
+      case 'POST /api/reads': {
+        const body = await readJson(req);
+        const docId = body.docId;
+        if (typeof docId !== 'string' || !(docId in DOC_ROOM)) throw new BadRequest('docId가 없는 문서예요');
+        return await withDb(env, ctx, async (db) => {
+          const v = await auth(req, db);
+          await db.query('INSERT INTO doc_reads (visitor_id, doc_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [v.id, docId]);
+          // 도장 판정은 서버가: 그 방 핵심 문서를 모두 읽었는지
+          const room = DOC_ROOM[docId];
+          const core = CORE[room] ?? [];
+          let newStamp: RoomId | null = null;
+          if (core.length) {
+            const r = await db.query('SELECT count(*)::int AS n FROM doc_reads WHERE visitor_id = $1 AND doc_id = ANY($2::text[])', [v.id, core]);
+            if (r.rows[0].n >= core.length) {
+              const ins = await db.query('INSERT INTO stamps (visitor_id, room) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING room', [v.id, room]);
+              if (ins.rowCount) newStamp = room;
+            }
+          }
+          return json({ docId, newStamp, ...(await progressOf(db, v.id)) });
+        });
+      }
     }
     if (url.pathname.startsWith('/api/')) {
-      const known = ['/api/health', '/api/visitors', '/api/me', '/api/visits'];
+      const known = ['/api/health', '/api/visitors', '/api/me', '/api/visits', '/api/reads'];
       if (known.includes(url.pathname)) return json({ error: '이 방식(메서드)은 쓸 수 없어요' }, 405);
     }
     return json({ error: '없는 주소예요' }, 404);
