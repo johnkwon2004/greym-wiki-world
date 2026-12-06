@@ -1,54 +1,143 @@
 import './style.css';
 import * as THREE from 'three/webgpu';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRenderer } from './core/renderer';
-import { Quality, PRESETS, LEVEL_NAMES } from './core/quality';
+import { Quality, PRESETS, LEVEL_NAMES, isMobile } from './core/quality';
+import { createWorld } from './core/physics';
+import { buildBuilding } from './world/building';
+import { Player } from './player/player';
+import { FollowCamera } from './player/camera';
+import { Input } from './player/input';
+import { Hud } from './ui/hud';
+import { wiki } from './wiki';
+import { START } from '../shared/layout';
+import type { AreaId } from '../shared/layout';
+import { FONT } from './world/textures';
 
 const app = document.getElementById('app')!;
-const debug = new URLSearchParams(location.search).has('debug');
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
+const touch = matchMedia('(pointer: coarse)').matches;
+
+async function loadFonts() {
+  const text = [
+    wiki.lobby.name, wiki.lobby.intro, ...wiki.rooms.flatMap((r) => [r.name, r.intro]),
+    ...wiki.docs.flatMap((d) => [d.title, d.summary]),
+    '검색키오스크로문서를찾고안내선을따라가세요예브랜드숏폼방명록다녀간흔적을남겨주세요그레이엠패스방마다핵심문서개읽으면도장어서오세요액자책장작업대에다가가면열려요검색하면길을알려드려모으면완성GREYMSTUDIOWIKI0123456789',
+  ].join('');
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load(`800 64px ${FONT}`, text), document.fonts.load(`500 32px ${FONT}`, text)]),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  } catch { /* 글꼴이 늦어도 계속 */ }
+}
 
 async function boot() {
+  const loadingText = document.getElementById('loading-text')!;
   let r;
   try { r = await createRenderer(app); }
   catch (e) {
-    document.getElementById('loading-text')!.textContent = '이 브라우저에서는 3D를 표시할 수 없어요. 최신 Chrome·Edge·Safari로 열어 주세요.';
+    loadingText.textContent = '이 브라우저에서는 3D를 표시할 수 없어요. 최신 Chrome·Edge·Safari로 열어 주세요.';
     console.warn(e);
     return;
   }
   const { renderer, backend } = r;
   const quality = new Quality();
+  const [world] = await Promise.all([createWorld(), loadFonts()]);
+
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e9e2d8');
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
-  camera.position.set(0, 3, 10);
-  camera.lookAt(0, 1, 0);
-  scene.add(new THREE.HemisphereLight('#fff6ea', '#8a7a68', 1.5));
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 24), new THREE.MeshStandardMaterial({ color: '#c9a77f' }));
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.25;
 
-  const badge = document.createElement('div');
-  badge.id = 'badge';
-  app.append(badge);
+  const building = buildBuilding(world);
+  scene.add(building.group);
 
+  const player = new Player(world, START.x, START.z);
+  scene.add(player.mesh);
+  const camera = new THREE.PerspectiveCamera(touch && innerWidth < innerHeight ? 68 : 58, 1, 0.1, 120);
+  const follow = new FollowCamera(camera, world);
+  follow.yaw = START.yaw;
+
+  const hud = new Hud(app, touch);
+  const input = new Input(renderer.domElement, app);
+
+  const applyQuality = () => {
+    const p = PRESETS[quality.level];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, p.dpr));
+    renderer.shadowMap.enabled = p.shadows;
+    building.sun.castShadow = p.shadows;
+    if (building.sun.shadow.mapSize.x !== p.shadowSize) {
+      building.sun.shadow.mapSize.set(p.shadowSize, p.shadowSize);
+      building.sun.shadow.map?.dispose();
+      (building.sun.shadow as { map: unknown }).map = null;
+    }
+    for (const l of building.roomLights) l.visible = p.roomLights;
+  };
   const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, PRESETS[quality.level].dpr));
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
+    camera.fov = touch && innerWidth < innerHeight ? 68 : 58;
     camera.updateProjectionMatrix();
   };
-  addEventListener('resize', resize);
+  applyQuality();
   resize();
+  addEventListener('resize', resize);
 
+  // 감지 구역 확인
+  let area: AreaId = 'lobby';
+  const touching = new Set<number>();
+  const readSensors = () => {
+    touching.clear();
+    world.intersectionPairsWith(player.collider, (c) => { touching.add(c.handle); });
+    let now: AreaId | null = null;
+    for (const h of touching) { const a = building.areaSensors.get(h); if (a) { now = a; if (a !== 'lobby') break; } }
+    if (now && now !== area) {
+      area = now;
+      hud.setArea(area);
+      if (area !== 'lobby') hud.showRoomIntro(area);
+    }
+  };
+
+  // 고정 스텝 물리 + 보간 그리기
+  const STEP = 1 / 60;
+  let acc = 0;
   const timer = new THREE.Timer();
   timer.connect(document);
+  follow.update(player.position, 0, true);
   renderer.setAnimationLoop((t) => {
     timer.update(t);
     const dt = Math.min(timer.getDelta(), 0.1);
-    if (quality.tick(dt)) resize();
-    badge.textContent = `${backend} · 품질 ${LEVEL_NAMES[quality.level]}${debug ? ` · ${quality.fps.toFixed(0)} FPS` : ''}`;
+    input.update();
+    const l = input.consumeLook();
+    follow.look(l.dx, l.dy, input.consumeZoom());
+    acc += dt;
+    let steps = 0;
+    while (acc >= STEP && steps < 5) {
+      player.step(STEP, input.move, input.run, follow.yaw);
+      world.step();
+      acc -= STEP; steps++;
+    }
+    if (steps === 5) acc = 0;
+    readSensors();
+    player.render(acc / STEP, dt);
+    follow.update(player.position, dt);
+    if (quality.tick(dt)) { applyQuality(); hud.say(`화면이 느려서 품질을 '${LEVEL_NAMES[quality.level]}'으로 낮췄어요`); }
+    hud.badge.textContent = `${backend} · 품질 ${LEVEL_NAMES[quality.level]}${debug ? ` · ${quality.fps.toFixed(0)} FPS` : ''}`;
     renderer.render(scene, camera);
   });
+
   document.getElementById('loading')!.classList.add('done');
-  Object.assign(window, { __app: { backend, quality } });
+  hud.setArea('lobby');
+  Object.assign(window, {
+    __app: {
+      backend, quality, player, follow, world, input, building,
+      get area() { return area; },
+      teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
+      isMobile,
+    },
+  });
 }
 boot();
