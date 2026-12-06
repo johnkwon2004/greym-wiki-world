@@ -143,6 +143,7 @@ order: 1                           # (선택) 배치 순서
 - **Wrangler**로 Hyperdrive `greym-wiki-db` 생성 → Worker 바인딩 `HYPERDRIVE`로만 접속.
 - 연결 문자열은 파일·커밋·채팅에 쓰지 않음(로컬은 `.dev.vars`, Git 제외).
 - 순간 상태(위치·움직임)는 DB에 쓰지 않음.
+- Hyperdrive 쿼리 캐시는 끔(방명록·진행도가 바로 보이도록).
 
 ### 표 구조
 

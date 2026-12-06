@@ -4,6 +4,8 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
   "placement": { "mode": "targeted", "region": "aws:ap-southeast-1" },
   "assets": {
     "directory": "./dist",
