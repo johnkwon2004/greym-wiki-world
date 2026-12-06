@@ -11,6 +11,11 @@ import type { Interactable } from './world/building';
 import { openDoc } from './ui/docPanel';
 import { overlayState } from './ui/overlay';
 import { Progress } from './progress';
+import { GuideLine, planPath } from './world/guide';
+import { openSearch } from './ui/search';
+import { MiniMap, openMap } from './ui/map';
+import type { MapState } from './ui/map';
+import { docById } from './wiki';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -107,13 +112,34 @@ async function boot() {
     for (const r of gained) hud.say(`도장 획득! ${wiki.rooms.find((x) => x.id === r)?.name}`, 3500);
   };
   const openDocById = (id: string) => openDoc(id, { isRead: (d) => progress.reads.has(d), onRead, onGuide: (d) => guideTo(d) });
-  let guideTo = (_id: string) => {};
+  const guide = new GuideLine();
+  scene.add(guide.group);
+  const guideTo = (id: string) => {
+    const target = exhibits.positions.get(id);
+    const d = docById.get(id);
+    if (!target || !d) return;
+    guide.set(planPath(player.position, target, d.room), target, id);
+    hud.say(`안내선을 따라 '${d.title}'(으)로 가세요`, 3200);
+  };
+  const mapState = (): MapState => ({
+    player: { x: player.position.x, z: player.position.z, yaw: player.facing },
+    area, target: guide.target ? { x: guide.target.x, z: guide.target.z } : null,
+    docs: new Map([...exhibits.positions].map(([k, v]) => [k, { x: v.x, z: v.z }])), progress,
+  });
+  const minimap = new MiniMap(app, () => openMap(mapState()));
+  hud.addButton('지도', '🗺', () => openMap(mapState()));
+  hud.addButton('검색', '🔍', () => openSearch(guideTo));
   const interact = () => {
     if (!near || overlayState.open) return;
     if (near.kind === 'doc' && near.id) openDocById(near.id);
+    else if (near.kind === 'kiosk') openSearch(guideTo);
   };
   hud.prompt.addEventListener('click', interact);
-  input.onKey = (code) => { if (code === 'KeyE' || code === 'Enter') interact(); };
+  input.onKey = (code) => {
+    if (overlayState.open) return;
+    if (code === 'KeyE' || code === 'Enter') interact();
+    if (code === 'KeyM') openMap(mapState());
+  };
   overlayState.onChange = (open) => {
     input.enabled = !open;
     input.reset();
@@ -168,6 +194,12 @@ async function boot() {
     doors.render();
     player.render(acc / STEP, dt);
     follow.update(player.position, dt);
+    guide.update(dt);
+    if (guide.target && guide.target.distanceTo(new THREE.Vector3(player.position.x, 0, player.position.z)) < 1.2) {
+      guide.clear();
+      hud.say(touch ? '도착! 읽기 버튼을 눌러 보세요' : '도착! E 키를 눌러 읽어 보세요');
+    }
+    minimap.update(dt, mapState());
     if (quality.tick(dt)) { applyQuality(); hud.say(`화면이 느려서 품질을 '${LEVEL_NAMES[quality.level]}'으로 낮췄어요`); }
     hud.badge.textContent = `${backend} · 품질 ${LEVEL_NAMES[quality.level]}${debug ? ` · ${quality.fps.toFixed(0)} FPS` : ''}`;
     renderer.render(scene, camera);
@@ -177,7 +209,7 @@ async function boot() {
   hud.setArea('lobby');
   Object.assign(window, {
     __app: {
-      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; },
+      backend, quality, player, follow, world, input, building, doors, exhibits, progress, openDoc: openDocById, get near() { return near; }, guide, guideTo,
       get area() { return area; },
       teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
       isMobile,

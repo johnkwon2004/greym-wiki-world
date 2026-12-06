@@ -6,7 +6,7 @@ import { FONT } from '../world/textures';
 // 지도 범위(월드 x: -24~24, z: -24~12)
 const X0 = -25, X1 = 25, Z0 = -25, Z1 = 13;
 
-export interface PlanView { size: number; pad?: number; labels?: boolean; dark?: boolean }
+export interface PlanView { size: number; pad?: number; labels?: boolean; noClear?: boolean }
 
 export function planTransform(size: number, pad = 10) {
   const s = (size - pad * 2) / Math.max(X1 - X0, Z1 - Z0);
@@ -18,7 +18,7 @@ export function planTransform(size: number, pad = 10) {
 export function drawPlan(g: CanvasRenderingContext2D, wiki: WikiData, v: PlanView, highlight?: AreaId | null) {
   const { size } = v;
   const { s, toPx } = planTransform(size, v.pad);
-  g.clearRect(0, 0, size, size);
+  if (!v.noClear) g.clearRect(0, 0, size, size);
   const rect = (min: [number, number], max: [number, number], fill: string, stroke: string) => {
     const [x0, y0] = toPx(min[0], min[1]);
     const [x1, y1] = toPx(max[0], max[1]);

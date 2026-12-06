@@ -254,7 +254,7 @@ function buildLobby(world: World, group: THREE.Group, inter: Map<number, Interac
   const mapTex = canvasTexture(1024, 1024, (g) => {
     g.fillStyle = '#f6efe4'; g.beginPath(); g.arc(512, 512, 512, 0, Math.PI * 2); g.fill();
     g.save(); g.translate(112, 112);
-    drawPlan(g, wiki, { size: 800, pad: 0, labels: true });
+    drawPlan(g, wiki, { size: 800, pad: 0, labels: true, noClear: true });
     g.restore();
     g.strokeStyle = '#8a6440'; g.lineWidth = 10; g.beginPath(); g.arc(512, 512, 505, 0, Math.PI * 2); g.stroke();
   });
