@@ -16,7 +16,7 @@ export function json(data: unknown, status = 200, headers: Record<string, string
   });
 }
 
-const LIMITS = { visitorsPerIpPerDay: 20, visitMinutes: 10 };
+const LIMITS = { visitorsPerIpPerDay: 20, visitMinutes: 10, gbPerDay: 3, gbGapSeconds: 60, gbPerIpPerDay: 10, gbList: 30 };
 
 async function ipHash(req: Request, env: Env) {
   const ip = req.headers.get('cf-connecting-ip') ?? '0.0.0.0';
@@ -113,9 +113,40 @@ export async function handleApi(req: Request, env: Env, url: URL, ctx: Execution
           return json({ docId, newStamp, ...(await progressOf(db, v.id)) });
         });
       }
+      case 'GET /api/guestbook':
+        return await withDb(env, ctx, async (db) => {
+          const r = await db.query(`SELECT id, nickname, message, created_at FROM guestbook WHERE NOT hidden ORDER BY created_at DESC LIMIT $1`, [LIMITS.gbList]);
+          return json({ entries: r.rows.map((x) => ({ id: String(x.id), nickname: x.nickname, message: x.message, createdAt: x.created_at })) });
+        });
+      case 'POST /api/guestbook': {
+        const message = cleanText((await readJson(req)).message, '방명록', 1, 200, true);
+        const ip = await ipHash(req, env);
+        return await withDb(env, ctx, async (db) => {
+          const v = await auth(req, db);
+          await db.query('BEGIN');
+          try {
+            // 같은 사람이 동시에 여러 번 보내도 한 번씩 차례로 검사
+            await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [v.id]);
+            const c = await db.query(
+              `SELECT
+                 count(*) FILTER (WHERE visitor_id = $1 AND created_at > now() - interval '1 day')::int AS day,
+                 count(*) FILTER (WHERE visitor_id = $1 AND created_at > now() - make_interval(secs => $3))::int AS recent,
+                 count(*) FILTER (WHERE ip_hash = $2 AND created_at > now() - interval '1 day')::int AS ipday
+               FROM guestbook WHERE (visitor_id = $1 OR ip_hash = $2) AND created_at > now() - interval '1 day'`,
+              [v.id, ip, LIMITS.gbGapSeconds]);
+            const { day, recent, ipday } = c.rows[0];
+            if (day >= LIMITS.gbPerDay) throw new TooMany(`방명록은 하루 ${LIMITS.gbPerDay}건까지 쓸 수 있어요. 내일 또 남겨 주세요`);
+            if (recent > 0) throw new TooMany('방금 글을 남겼어요. 1분 뒤에 다시 써 주세요');
+            if (ipday >= LIMITS.gbPerIpPerDay) throw new TooMany('오늘은 이 연결에서 더 쓸 수 없어요');
+            const r = await db.query('INSERT INTO guestbook (visitor_id, nickname, message, ip_hash) VALUES ($1, $2, $3, $4) RETURNING id, created_at', [v.id, v.nickname, message, ip]);
+            await db.query('COMMIT');
+            return json({ entry: { id: String(r.rows[0].id), nickname: v.nickname, message, createdAt: r.rows[0].created_at }, left: LIMITS.gbPerDay - day - 1 }, 201);
+          } catch (e) { await db.query('ROLLBACK'); throw e; }
+        });
+      }
     }
     if (url.pathname.startsWith('/api/')) {
-      const known = ['/api/health', '/api/visitors', '/api/me', '/api/visits', '/api/reads'];
+      const known = ['/api/health', '/api/visitors', '/api/me', '/api/visits', '/api/reads', '/api/guestbook'];
       if (known.includes(url.pathname)) return json({ error: '이 방식(메서드)은 쓸 수 없어요' }, 405);
     }
     return json({ error: '없는 주소예요' }, 404);

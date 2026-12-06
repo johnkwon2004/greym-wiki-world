@@ -19,6 +19,7 @@ import { docById } from './wiki';
 import { api, session } from './api';
 import { openWelcome } from './ui/welcome';
 import { openPass } from './ui/pass';
+import { openGuestbook } from './ui/guestbook';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -167,6 +168,7 @@ async function boot() {
     if (near.kind === 'doc' && near.id) openDocById(near.id);
     else if (near.kind === 'kiosk') openSearch(guideTo);
     else if (near.kind === 'stamps') openPass(progress, session.nickname);
+    else if (near.kind === 'guestbook') openGuestbookPanel();
   };
   hud.prompt.addEventListener('click', interact);
   input.onKey = (code) => {
@@ -179,6 +181,8 @@ async function boot() {
     input.reset();
     hud.setPrompt(!open && near ? promptText(near) : null, touch);
   };
+
+  const openGuestbookPanel = () => openGuestbook(() => openWelcome((n) => { onNick(n); if (n) openGuestbookPanel(); }));
 
   // 방문 기록(같은 방은 서버에서 10분에 1번만 셈)
   const recordVisit = (room: AreaId) => {

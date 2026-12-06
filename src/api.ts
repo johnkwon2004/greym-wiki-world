@@ -38,9 +38,13 @@ async function call<T>(method: string, path: string, body?: unknown, retries = 2
 export interface ProgressDto { reads: string[]; stamps: string[]; completedAt: string | null }
 export interface Me extends ProgressDto { nickname: string; since: string; visits: Record<string, number> }
 
+export interface GbEntry { id: string; nickname: string; message: string; createdAt: string }
+
 export const api = {
   createVisitor: (nickname: string) => call<Me & { token: string }>('POST', '/api/visitors', { nickname }),
   me: () => call<Me>('GET', '/api/me'),
   visit: (room: string) => call<{ counted: boolean }>('POST', '/api/visits', { room }),
+  guestbook: () => call<{ entries: GbEntry[] }>('GET', '/api/guestbook'),
+  writeGuestbook: (message: string) => call<{ entry: GbEntry; left: number }>('POST', '/api/guestbook', { message }, 0),
   read: (docId: string) => call<ProgressDto & { newStamp: string | null }>('POST', '/api/reads', { docId }),
 };
