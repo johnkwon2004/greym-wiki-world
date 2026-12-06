@@ -5,6 +5,7 @@ import { createRenderer } from './core/renderer';
 import { Quality, PRESETS, LEVEL_NAMES, isMobile } from './core/quality';
 import { createWorld } from './core/physics';
 import { buildBuilding } from './world/building';
+import { Doors } from './world/doors';
 import { Player } from './player/player';
 import { FollowCamera } from './player/camera';
 import { Input } from './player/input';
@@ -54,6 +55,8 @@ async function boot() {
 
   const building = buildBuilding(world);
   scene.add(building.group);
+  const doors = new Doors(world);
+  scene.add(doors.group);
 
   const player = new Player(world, START.x, START.z);
   scene.add(player.mesh);
@@ -122,6 +125,8 @@ async function boot() {
     }
     if (steps === 5) acc = 0;
     readSensors();
+    doors.update(touching);
+    doors.render();
     player.render(acc / STEP, dt);
     follow.update(player.position, dt);
     if (quality.tick(dt)) { applyQuality(); hud.say(`화면이 느려서 품질을 '${LEVEL_NAMES[quality.level]}'으로 낮췄어요`); }
@@ -133,7 +138,7 @@ async function boot() {
   hud.setArea('lobby');
   Object.assign(window, {
     __app: {
-      backend, quality, player, follow, world, input, building,
+      backend, quality, player, follow, world, input, building, doors,
       get area() { return area; },
       teleport: (x: number, z: number, yaw = 0) => { player.teleport(x, z, yaw); follow.yaw = yaw; },
       isMobile,
